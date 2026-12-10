@@ -1,0 +1,817 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1f2a37">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="トレイ計算">
+<meta name="description" content="お弁当（24個/トレイ）とご飯（20個/トレイ）のトレイ数と端数を、数を入れた瞬間に計算します。">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<title>給食トレイ計算</title>
+<style>
+  :root {
+    --bg: #f3f0e8; --surface: #ffffff; --surface-2: #ebe6da; --ink: #16191d; --muted: #5d6570; --line: #d9d2c3;
+    --bento: #c2410c; --bento-soft: #fff1e6; --bento-line: #f3c4a3;
+    --rice: #1d4ed8; --rice-soft: #ebf1ff; --rice-line: #b9cbf3;
+    --ok: #15803d; --ok-soft: #dff3e6; --go: #15803d; --danger: #b42318;
+    --key: #ffffff; --key-ink: #16191d; --key-shadow: #cbc3b1;
+    --bar: #1f2a37; --bar-ink: #f3f0e8;
+    --radius: 14px;
+    color-scheme: light dark;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #111418; --surface: #1b2027; --surface-2: #262c36; --ink: #f1f3f6; --muted: #9ba5b2; --line: #313844;
+      --bento: #ff9d5c; --bento-soft: #2b1c12; --bento-line: #6a3a1d;
+      --rice: #82b2ff; --rice-soft: #142139; --rice-line: #2d4a7c;
+      --ok: #5fdc8f; --ok-soft: #13291c; --go: #168a45; --danger: #ff7a6e;
+      --key: #242b35; --key-ink: #f1f3f6; --key-shadow: #0a0c0f;
+      --bar: #0b0e12; --bar-ink: #f1f3f6;
+    }
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); }
+  html { -webkit-text-size-adjust: 100%; touch-action: manipulation; }
+  body {
+    font-family: system-ui, -apple-system, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Meiryo", "Noto Sans JP", sans-serif;
+    overscroll-behavior: none; -webkit-tap-highlight-color: transparent;
+    user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+  }
+  input { user-select: text; -webkit-user-select: text; }
+  button { font: inherit; color: inherit; cursor: pointer; }
+  button:disabled { cursor: default; }
+  svg { display: block; }
+
+  .app { height: 100vh; height: 100dvh; display: flex; flex-direction: column; padding-top: env(safe-area-inset-top); }
+  .view { flex: 1; min-height: 0; width: 100%; max-width: 1000px; margin: 0 auto; }
+
+  /* ---------- 計算画面 ---------- */
+  .calc { display: flex; flex-direction: column; gap: 8px; padding: 10px max(12px, env(safe-area-inset-right)) 8px max(12px, env(safe-area-inset-left)); }
+
+  .fields { display: flex; gap: 8px; }
+  .field {
+    flex: 1; min-width: 0; text-align: left; background: var(--surface); border: 2px solid var(--line);
+    border-radius: var(--radius); padding: 6px 12px 4px; display: flex; flex-direction: column; justify-content: center;
+  }
+  .field.bento.active { border-color: var(--bento); }
+  .field.rice.active { border-color: var(--rice); }
+  .field-label { font-size: 13px; font-weight: 700; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .field-value { font-size: clamp(30px, 6vh, 46px); font-weight: 800; line-height: 1.1; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .field-value .is-empty { color: var(--muted); opacity: .55; }
+  .field-value small { font-size: .42em; font-weight: 700; color: var(--muted); margin-left: 4px; }
+  .caret { display: inline-block; width: 3px; height: .85em; margin-left: 3px; vertical-align: -.06em; background: currentColor; animation: blink 1.1s steps(1) infinite; }
+  .field:not(.active) .caret { display: none; }
+  @keyframes blink { 50% { opacity: 0; } }
+  .mode {
+    flex: 0 0 74px; border: 2px dashed var(--rice-line); background: var(--rice-soft); color: var(--rice);
+    border-radius: var(--radius); font-size: 13px; font-weight: 800; line-height: 1.35; padding: 4px;
+  }
+  .mode[aria-pressed="true"] { border-style: solid; }
+
+  .results { display: flex; flex-direction: column; gap: 8px; }
+  .res {
+    display: grid; grid-template-columns: 64px minmax(0, 1fr); column-gap: 10px; align-items: center; align-content: center;
+    background: var(--bento-soft); border: 1px solid var(--bento-line); border-left: 7px solid var(--bento);
+    border-radius: var(--radius); padding: 8px 12px; min-height: 88px;
+  }
+  .res.rice { background: var(--rice-soft); border-color: var(--rice-line); border-left-color: var(--rice); }
+  .res-name { grid-row: 1 / span 2; display: flex; flex-direction: column; gap: 2px; }
+  .res-name b { font-size: 19px; color: var(--bento); line-height: 1.15; }
+  .res.rice .res-name b { color: var(--rice); }
+  .res-name small { font-size: 12px; font-weight: 700; color: var(--muted); }
+  .res-main { display: flex; align-items: baseline; flex-wrap: wrap; font-weight: 800; line-height: 1; min-width: 0; }
+  .res-main .num { font-size: clamp(40px, 8vh, 64px); font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
+  .res-main .num.zero { color: var(--muted); opacity: .5; }
+  .res-main .unit { font-size: clamp(16px, 2.6vh, 21px); font-weight: 800; margin: 0 2px 0 3px; }
+  .res-main .plus { font-size: clamp(22px, 3.4vh, 30px); color: var(--muted); margin: 0 6px 0 4px; }
+  .res-main .exact { align-self: center; font-size: 17px; font-weight: 800; color: var(--ok); background: var(--ok-soft); border-radius: 999px; padding: 5px 12px; margin-left: 8px; }
+  .res-main .empty { font-size: 40px; color: var(--muted); opacity: .5; }
+  .res-alt { font-size: 13px; font-weight: 700; color: var(--muted); margin-top: 5px; min-height: 1.25em; }
+  .res-alt b { color: var(--ink); font-size: 15px; }
+
+  .keypad { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-template-rows: repeat(4, minmax(0, 1fr)); gap: 8px; }
+  .key {
+    border: none; border-radius: 12px; background: var(--key); color: var(--key-ink);
+    font-size: clamp(24px, 4.8vh, 40px); font-weight: 800; font-variant-numeric: tabular-nums;
+    box-shadow: 0 3px 0 var(--key-shadow); display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 2px;
+    min-height: 0; padding: 0; transition: transform .05s, box-shadow .05s;
+  }
+  .key:active, .key.flash { transform: translateY(2px); box-shadow: 0 1px 0 var(--key-shadow); filter: brightness(.9); }
+  .key.zero { grid-column: span 3; }
+  .key.fn { background: var(--surface-2); font-size: clamp(14px, 2.2vh, 17px); }
+  .key.fn svg { width: clamp(24px, 4vh, 32px); height: clamp(24px, 4vh, 32px); }
+  .key.clear { color: var(--danger); font-size: clamp(22px, 4.2vh, 34px); }
+  .key.add { background: var(--go); color: #fff; box-shadow: 0 3px 0 #0c4d26; }
+  .key:disabled { opacity: .4; transform: none; box-shadow: 0 3px 0 var(--key-shadow); filter: none; }
+  .key.add:disabled { box-shadow: 0 3px 0 #0c4d26; }
+
+  @media (max-height: 640px) {
+    .calc { gap: 6px; padding-top: 8px; padding-bottom: 6px; }
+    .field { padding: 3px 10px 2px; }
+    .res { min-height: 74px; padding: 6px 10px; }
+    .res-alt { margin-top: 3px; }
+    .keypad { gap: 6px; }
+  }
+  /* 横向き・タブレット・PC：左に結果、右にテンキー */
+  @media (min-width: 700px) and (min-aspect-ratio: 5/4), (orientation: landscape) and (max-height: 520px) {
+    .calc { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); grid-template-rows: auto 1fr; column-gap: 16px; row-gap: 8px; }
+    .fields { grid-area: 1 / 1; }
+    .results { grid-area: 2 / 1; display: grid; grid-template-rows: 1fr 1fr; }
+    .res { min-height: 0; grid-template-columns: 84px minmax(0, 1fr); }
+    .res-name b { font-size: 24px; }
+    .res-main .num { font-size: clamp(44px, 11vh, 96px); }
+    .res-main .unit { font-size: clamp(16px, 3vh, 26px); }
+    .res-alt { font-size: 15px; }
+    .keypad { grid-area: 1 / 2 / 3 / 3; }
+  }
+
+  /* ---------- 配送リスト ---------- */
+  .list { overflow-y: auto; -webkit-overflow-scrolling: touch; }
+  .list-inner { padding: 12px max(12px, env(safe-area-inset-right)) 24px max(12px, env(safe-area-inset-left)); display: flex; flex-direction: column; gap: 10px; }
+  .stale { background: #fff4d6; color: #6b4a00; border: 1px solid #f0d58a; border-radius: var(--radius); padding: 10px 12px; font-size: 14px; font-weight: 700; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  @media (prefers-color-scheme: dark) { .stale { background: #2e2610; color: #f3d98a; border-color: #5c4a17; } }
+  .summary { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; }
+  .sum-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+  .sum-head h2 { margin: 0; font-size: 18px; }
+  .sum-head h2 small { font-size: 13px; color: var(--muted); margin-left: 4px; }
+  .sum-done { font-size: 14px; font-weight: 700; color: var(--muted); }
+  .sum-done b { color: var(--ok); font-size: 18px; }
+  .sum-row { display: flex; gap: 10px; align-items: baseline; font-size: 16px; font-weight: 700; flex-wrap: wrap; }
+  .sum-row > b { min-width: 3.2em; }
+  .sum-row.bento > b { color: var(--bento); }
+  .sum-row.rice > b { color: var(--rice); }
+  .sum-row small { color: var(--muted); font-size: 13px; }
+  .entries { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+  .entry { display: grid; grid-template-columns: 52px minmax(0, 1fr) 44px; gap: 10px; align-items: center; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 10px; }
+  .entry.done .entry-body { opacity: .5; }
+  .entry.done .entry-name { text-decoration: line-through; }
+  .check { width: 50px; height: 50px; border-radius: 50%; border: 3px solid var(--line); background: none; color: transparent; font-size: 24px; font-weight: 900; padding: 0; }
+  .entry.done .check { background: var(--go); border-color: var(--go); color: #fff; }
+  .entry-name { font-size: 17px; font-weight: 800; overflow-wrap: anywhere; }
+  .entry-count { font-size: 14px; color: var(--muted); font-weight: 700; margin-left: 4px; }
+  .entry-line { font-size: 16px; font-weight: 700; margin-top: 3px; }
+  .entry-line > b { display: inline-block; min-width: 3.4em; font-size: 13px; }
+  .entry-line.bento > b { color: var(--bento); }
+  .entry-line.rice > b { color: var(--rice); }
+  .entry-line small { color: var(--muted); font-size: 13px; }
+  .del { width: 44px; height: 44px; border-radius: 10px; border: none; background: var(--surface-2); color: var(--muted); font-size: 22px; padding: 0; }
+  .empty-list { text-align: center; color: var(--muted); font-size: 15px; line-height: 1.7; padding: 36px 12px; background: var(--surface); border: 1px dashed var(--line); border-radius: var(--radius); }
+  .list-actions { display: flex; flex-direction: column; gap: 8px; margin-top: 6px; }
+
+  /* ---------- 共通部品 ---------- */
+  .btn { border: 1px solid var(--line); background: var(--surface); border-radius: 12px; padding: 12px 16px; font-size: 16px; font-weight: 700; }
+  .btn.small { padding: 7px 12px; font-size: 14px; }
+  .btn.primary { background: var(--go); border-color: var(--go); color: #fff; }
+  .btn.danger { color: var(--danger); }
+  .btn.wide { width: 100%; }
+
+  .tabs { display: flex; background: var(--bar); color: var(--bar-ink); padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+  .tab { position: relative; flex: 1; background: none; border: none; padding: 8px 4px 7px; font-size: 13px; font-weight: 700; opacity: .6; display: flex; flex-direction: column; align-items: center; gap: 3px; }
+  .tab svg { width: 24px; height: 24px; }
+  .tab.active { opacity: 1; box-shadow: inset 0 3px 0 #ff9d5c; }
+  .badge { position: absolute; top: 4px; left: calc(50% + 8px); min-width: 20px; height: 20px; border-radius: 10px; background: #e5484d; color: #fff; font-size: 12px; font-style: normal; line-height: 20px; padding: 0 6px; }
+
+  dialog { border: none; border-radius: 18px; padding: 0; width: min(92vw, 460px); max-height: 88vh; background: var(--surface); color: var(--ink); box-shadow: 0 20px 60px rgba(0,0,0,.35); }
+  dialog::backdrop { background: rgba(10, 12, 16, .5); }
+  .dlg { padding: 18px 18px 16px; display: flex; flex-direction: column; gap: 14px; }
+  .dlg h2 { margin: 0; font-size: 19px; }
+  .dlg-sub { margin: -6px 0 0; font-size: 15px; color: var(--muted); font-weight: 700; }
+  .dlg-sub b { color: var(--ink); font-size: 18px; }
+  .text-input { width: 100%; font-size: 17px; padding: 12px 14px; border-radius: 12px; border: 2px solid var(--line); background: var(--bg); color: var(--ink); }
+  .text-input:focus { outline: none; border-color: var(--rice); }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; max-height: 34vh; overflow-y: auto; }
+  .chip { padding: 11px 15px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface-2); font-size: 16px; font-weight: 700; }
+  .note { margin: 0; font-size: 13px; color: var(--muted); line-height: 1.6; }
+  .dlg-actions { display: flex; gap: 8px; }
+  .dlg-actions .btn { flex: 1; }
+  .label-sm { font-size: 13px; font-weight: 700; color: var(--muted); margin: 0 0 -6px; }
+
+  .set-group { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
+  .set-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; font-size: 15px; font-weight: 700; }
+  .set-row + .set-row { border-top: 1px solid var(--line); }
+  .set-row .hint { display: block; font-size: 12px; color: var(--muted); font-weight: 600; margin-top: 2px; }
+  .stepper { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; }
+  .stepper button { width: 40px; height: 40px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface-2); font-size: 22px; font-weight: 800; padding: 0; }
+  .stepper input { width: 58px; height: 40px; text-align: center; font-size: 19px; font-weight: 800; border-radius: 10px; border: 2px solid var(--line); background: var(--bg); color: var(--ink); }
+  .switch { appearance: none; -webkit-appearance: none; flex: 0 0 auto; width: 52px; height: 32px; margin: 0; border-radius: 999px; background: var(--line); position: relative; cursor: pointer; transition: background .15s; }
+  .switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 26px; height: 26px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.3); transition: transform .15s; }
+  .switch:checked { background: var(--go); }
+  .switch:checked::after { transform: translateX(20px); }
+  .install { font-size: 14px; line-height: 1.6; background: var(--bg); border-radius: 12px; padding: 10px 12px; }
+  .install p { margin: 0; }
+  .ver { font-size: 12px; color: var(--muted); text-align: center; margin: 0; }
+
+  /* お知らせは画面上部に出す（テンキーをふさがない） */
+  .toast { position: fixed; left: 50%; transform: translateX(-50%); top: calc(env(safe-area-inset-top) + 8px); z-index: 20; display: flex; align-items: center; gap: 12px; width: max-content; max-width: calc(100vw - 24px); background: var(--bar); color: var(--bar-ink); padding: 10px 10px 10px 16px; border-radius: 12px; font-size: 15px; font-weight: 700; box-shadow: 0 8px 30px rgba(0,0,0,.3); }
+  .toast button { border: none; background: #ff9d5c; color: #1b1208; border-radius: 9px; padding: 8px 12px; font-weight: 800; white-space: nowrap; }
+</style>
+</head>
+<body>
+<div class="app">
+
+  <!-- 計算画面 -->
+  <main class="view calc" id="viewCalc">
+    <section class="fields" aria-label="入力する数">
+      <button type="button" class="field bento active" id="fBento">
+        <span class="field-label" id="fBentoLabel">食数（お弁当・ご飯）</span>
+        <span class="field-value"><span id="vBento">0</span><span class="caret" aria-hidden="true"></span><small>個</small></span>
+      </button>
+      <button type="button" class="field rice" id="fRice" hidden>
+        <span class="field-label">ご飯の数</span>
+        <span class="field-value"><span id="vRice">0</span><span class="caret" aria-hidden="true"></span><small>個</small></span>
+      </button>
+      <button type="button" class="mode" id="btnMode" aria-pressed="false">ご飯だけ<br>別の数</button>
+    </section>
+
+    <section class="results" aria-live="polite" aria-label="計算結果">
+      <div class="res bento">
+        <div class="res-name"><b>お弁当</b><small><span id="capB">24</span>個入</small></div>
+        <div class="res-main" id="rBento"></div>
+        <div class="res-alt" id="aBento"></div>
+      </div>
+      <div class="res rice">
+        <div class="res-name"><b>ご飯</b><small><span id="capR">20</span>個入</small></div>
+        <div class="res-main" id="rRice"></div>
+        <div class="res-alt" id="aRice"></div>
+      </div>
+    </section>
+
+    <section class="keypad" aria-label="テンキー">
+      <button type="button" class="key" data-key="7">7</button>
+      <button type="button" class="key" data-key="8">8</button>
+      <button type="button" class="key" data-key="9">9</button>
+      <button type="button" class="key fn clear" data-key="clear" aria-label="全部消す">C</button>
+      <button type="button" class="key" data-key="4">4</button>
+      <button type="button" class="key" data-key="5">5</button>
+      <button type="button" class="key" data-key="6">6</button>
+      <button type="button" class="key fn" data-key="back" aria-label="1文字消す">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 5H9l-6 7 6 7h12a1 1 0 0 0 1-1V6a1 1 0 0 0-1-1Z"/><path d="m12 9 6 6m0-6-6 6"/></svg>
+      </button>
+      <button type="button" class="key" data-key="1">1</button>
+      <button type="button" class="key" data-key="2">2</button>
+      <button type="button" class="key" data-key="3">3</button>
+      <button type="button" class="key fn" data-key="speak" id="keySpeak" aria-label="結果を読み上げる">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></svg>
+        <span>読上げ</span>
+      </button>
+      <button type="button" class="key zero" data-key="0">0</button>
+      <button type="button" class="key fn add" data-key="add" id="keyAdd" aria-label="配送リストに記録">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+        <span>記録</span>
+      </button>
+    </section>
+  </main>
+
+  <!-- 配送リスト -->
+  <main class="view list" id="viewList" hidden>
+    <div class="list-inner">
+      <div class="stale" id="staleNote" hidden>
+        <span>前回（<span id="staleDate"></span>）のリストが残っています。</span>
+        <button type="button" class="btn small" id="btnNewDay">消して今日の分を始める</button>
+      </div>
+      <section class="summary" id="summary">
+        <div class="sum-head">
+          <h2>配送リスト<small id="listDate"></small></h2>
+          <span class="sum-done">積込済 <b id="sumDone">0 / 0</b></span>
+        </div>
+        <div class="sum-row bento"><b>お弁当</b><span id="sumBento">0個</span></div>
+        <div class="sum-row rice"><b>ご飯</b><span id="sumRice">0個</span></div>
+      </section>
+      <ul class="entries" id="entries"></ul>
+      <div class="list-actions" id="listActions">
+        <button type="button" class="btn" id="btnShare">リストを文字で共有・コピー</button>
+        <button type="button" class="btn danger" id="btnClear">リストを全部消す</button>
+      </div>
+    </div>
+  </main>
+
+  <nav class="tabs" aria-label="画面切り替え">
+    <button type="button" class="tab active" data-view="calc">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8.5 7.5h7M8.5 12h1m3 0h3M8.5 16.5h1m3 0h3"/></svg>
+      <span>計算</span>
+    </button>
+    <button type="button" class="tab" data-view="list">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 6h10M10 12h10M10 18h10"/><path d="m3.5 6 1.6 1.6L7.8 5M3.5 12l1.6 1.6 2.7-2.6"/><circle cx="5.5" cy="18" r="1.3"/></svg>
+      <span>配送リスト</span>
+      <i class="badge" id="badge" hidden>0</i>
+    </button>
+    <button type="button" class="tab" id="tabSettings">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h9m4 0h3M4 17h3m4 0h9"/><circle cx="15" cy="7" r="2.2"/><circle cx="9" cy="17" r="2.2"/></svg>
+      <span>設定</span>
+    </button>
+  </nav>
+</div>
+
+<!-- 記録ダイアログ -->
+<dialog id="dlgAdd" aria-labelledby="dlgAddTitle">
+  <form class="dlg" id="addForm">
+    <h2 id="dlgAddTitle">どこの園の分ですか？</h2>
+    <p class="dlg-sub" id="addSummary"></p>
+    <p class="label-sm">前に入れた名前（タップですぐ記録）</p>
+    <div class="chips" id="nameChips"></div>
+    <input class="text-input" id="nameInput" type="text" maxlength="30" autocomplete="off" enterkeyhint="done" placeholder="新しい園の名前（空でもOK）">
+    <div class="dlg-actions">
+      <button type="button" class="btn" id="addCancel">やめる</button>
+      <button type="submit" class="btn primary">記録する</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- 設定ダイアログ -->
+<dialog id="dlgSettings" aria-labelledby="dlgSetTitle">
+  <form class="dlg" method="dialog" id="setForm">
+    <h2 id="dlgSetTitle">設定</h2>
+    <div class="set-group">
+      <div class="set-row">
+        <span>お弁当<span class="hint">1トレイに入る個数</span></span>
+        <span class="stepper">
+          <button type="button" data-step="capBento" data-d="-1" aria-label="減らす">−</button>
+          <input type="number" inputmode="numeric" min="1" max="999" id="sCapBento" aria-label="お弁当 1トレイの個数">
+          <button type="button" data-step="capBento" data-d="1" aria-label="増やす">＋</button>
+        </span>
+      </div>
+      <div class="set-row">
+        <span>ご飯<span class="hint">1トレイに入る個数</span></span>
+        <span class="stepper">
+          <button type="button" data-step="capRice" data-d="-1" aria-label="減らす">−</button>
+          <input type="number" inputmode="numeric" min="1" max="999" id="sCapRice" aria-label="ご飯 1トレイの個数">
+          <button type="button" data-step="capRice" data-d="1" aria-label="増やす">＋</button>
+        </span>
+      </div>
+    </div>
+    <div class="set-group">
+      <label class="set-row"><span>「別法」を表示<span class="hint">端数が多いときは「3トレイ持って 10個 抜く」のように、抜く方が早い方法も出します</span></span><input type="checkbox" class="switch" id="sShowAlt"></label>
+      <label class="set-row" id="rowAutoSpeak"><span>数を入れたら自動で読み上げ<span class="hint">手を止めずに耳で確認できます</span></span><input type="checkbox" class="switch" id="sAutoSpeak"></label>
+      <label class="set-row" id="rowKeepAwake"><span>使っている間は画面を消さない</span><input type="checkbox" class="switch" id="sKeepAwake"></label>
+      <label class="set-row" id="rowVibrate"><span>ボタンを押したら振動</span><input type="checkbox" class="switch" id="sVibrate"></label>
+    </div>
+    <div class="install" id="installBox"></div>
+    <button type="button" class="btn" id="btnForget">覚えた園の名前を消す</button>
+    <p class="ver">給食トレイ計算 v<span id="ver"></span>　・　データはこの端末の中だけに保存されます</p>
+    <button type="submit" class="btn primary">閉じる</button>
+  </form>
+</dialog>
+
+<div class="toast" id="toast" role="status" hidden><span id="toastMsg"></span><button type="button" id="toastBtn"></button></div>
+
+<script>
+(() => {
+  'use strict';
+
+  const VERSION = '1.0.0';
+  const KEY_SETTINGS = 'trayCalc.settings.v1';
+  const KEY_LIST = 'trayCalc.list.v1';
+  const KEY_NAMES = 'trayCalc.names.v1';
+  const MAX_DIGITS = 4;
+  const DEFAULTS = { capBento: 24, capRice: 20, riceSeparate: false, showAlt: true, autoSpeak: false, keepAwake: true, vibrate: true };
+
+  // ---------- 保存（この端末の中だけ） ----------
+  const load = (key, fallback) => {
+    try { const raw = localStorage.getItem(key); return raw ? JSON.parse(raw) : fallback; } catch (_) { return fallback; }
+  };
+  const store = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); } catch (_) { /* 保存できない環境でも計算は動く */ } };
+
+  const settings = Object.assign({}, DEFAULTS, load(KEY_SETTINGS, {}));
+  let list = load(KEY_LIST, null);
+  if (!list || !Array.isArray(list.items)) list = { date: null, items: [] };
+  let names = load(KEY_NAMES, []);
+  if (!Array.isArray(names)) names = [];
+  const saveSettings = () => store(KEY_SETTINGS, settings);
+  const saveList = () => store(KEY_LIST, list);
+
+  // ---------- 計算 ----------
+  // n個を cap個入りトレイに分ける：満トレイ数・端数・「1トレイ多く持って抜く」場合の抜く数
+  function split(n, cap) {
+    const trays = Math.floor(n / cap);
+    const rest = n % cap;
+    return { n, cap, trays, rest, altTrays: trays + 1, altRemove: rest ? cap - rest : 0 };
+  }
+  const shortText = r => {
+    if (!r.n) return 'なし';
+    if (!r.trays) return `${r.rest}個だけ`;
+    return `${r.trays}トレイ` + (r.rest ? `＋${r.rest}個` : ' ちょうど');
+  };
+
+  const input = { bento: '', rice: '', active: 'bento' };
+  const toInt = s => (s ? parseInt(s, 10) : 0);
+  const bentoCount = () => toInt(input.bento);
+  const riceCount = () => (settings.riceSeparate ? toInt(input.rice) : bentoCount());
+  const activeField = () => (settings.riceSeparate ? input.active : 'bento');
+
+  // ---------- 画面部品 ----------
+  const $ = (sel, root = document) => root.querySelector(sel);
+  const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+  const el = {
+    fBento: $('#fBento'), fRice: $('#fRice'), fBentoLabel: $('#fBentoLabel'), vBento: $('#vBento'), vRice: $('#vRice'), mode: $('#btnMode'),
+    rBento: $('#rBento'), aBento: $('#aBento'), rRice: $('#rRice'), aRice: $('#aRice'), capB: $('#capB'), capR: $('#capR'),
+    keyAdd: $('#keyAdd'), keySpeak: $('#keySpeak'), badge: $('#badge'),
+    dlgAdd: $('#dlgAdd'), dlgSettings: $('#dlgSettings')
+  };
+
+  function resultHTML(r) {
+    if (!r.n) return '<span class="empty">—</span>';
+    let h = `<span class="num${r.trays ? '' : ' zero'}">${r.trays}</span><span class="unit">トレイ</span>`;
+    h += r.rest
+      ? `<span class="plus">＋</span><span class="num">${r.rest}</span><span class="unit">個</span>`
+      : '<span class="exact">ちょうど</span>';
+    return h;
+  }
+  function altHTML(r) {
+    // 「端数を数えて入れる」より「多めに持って抜く」方が少ない手間のときだけ出す
+    if (!r.n || !r.rest || !settings.showAlt || r.altRemove >= r.rest) return '';
+    return `別法：${r.altTrays}トレイ持って <b>${r.altRemove}個</b> 抜く`;
+  }
+  function setValue(span, raw) {
+    span.textContent = raw ? String(toInt(raw)) : '0';
+    span.classList.toggle('is-empty', !raw);
+  }
+
+  function renderCalc() {
+    const b = split(bentoCount(), settings.capBento);
+    const r = split(riceCount(), settings.capRice);
+    const sep = settings.riceSeparate;
+    setValue(el.vBento, input.bento);
+    setValue(el.vRice, input.rice);
+    el.fRice.hidden = !sep;
+    el.fBento.classList.toggle('active', !sep || input.active === 'bento');
+    el.fRice.classList.toggle('active', sep && input.active === 'rice');
+    el.fBentoLabel.textContent = sep ? 'お弁当の数' : '食数（お弁当・ご飯）';
+    el.mode.innerHTML = sep ? 'ご飯も<br>同じ数に' : 'ご飯だけ<br>別の数';
+    el.mode.setAttribute('aria-pressed', String(sep));
+    el.rBento.innerHTML = resultHTML(b);
+    el.aBento.innerHTML = b.n || r.n ? altHTML(b) : '数字を押すと、すぐ計算します';
+    el.rRice.innerHTML = resultHTML(r);
+    el.aRice.innerHTML = altHTML(r);
+    el.capB.textContent = settings.capBento;
+    el.capR.textContent = settings.capRice;
+    el.keyAdd.disabled = !(b.n || r.n);
+    el.keySpeak.disabled = !(b.n || r.n);
+  }
+
+  // ---------- 振動・画面スリープ防止 ----------
+  const buzz = pattern => {
+    if (settings.vibrate && navigator.vibrate) { try { navigator.vibrate(pattern); } catch (_) {} }
+  };
+  let wakeLock = null;
+  async function keepAwake() {
+    if (!settings.keepAwake || !('wakeLock' in navigator) || document.visibilityState !== 'visible' || wakeLock) return;
+    try {
+      wakeLock = await navigator.wakeLock.request('screen');
+      wakeLock.addEventListener('release', () => { wakeLock = null; });
+    } catch (_) { wakeLock = null; }
+  }
+  function releaseAwake() { if (wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; } }
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') keepAwake(); });
+  document.addEventListener('pointerdown', keepAwake, { passive: true });
+  document.addEventListener('touchstart', () => {}, { passive: true }); // iOS で押した感じ(:active)を出す
+
+  // ---------- 読み上げ ----------
+  const canSpeak = 'speechSynthesis' in window && 'SpeechSynthesisUtterance' in window;
+  let jaVoice = null;
+  function pickVoice() {
+    if (!canSpeak) return;
+    const voices = speechSynthesis.getVoices() || [];
+    jaVoice = voices.find(v => /^ja([-_]|$)/i.test(v.lang)) || null;
+  }
+  if (canSpeak) { pickVoice(); speechSynthesis.onvoiceschanged = pickVoice; }
+  const phrase = (name, r) => {
+    if (!r.n) return '';
+    if (!r.trays) return `${name}、${r.rest}個だけ。`;
+    return `${name}、${r.trays}トレイ` + (r.rest ? `と${r.rest}個。` : 'ちょうど。');
+  };
+  function speak() {
+    if (!canSpeak) return;
+    const text = phrase('お弁当', split(bentoCount(), settings.capBento)) + phrase('ご飯', split(riceCount(), settings.capRice));
+    if (!text) return;
+    speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = 'ja-JP';
+    if (jaVoice) u.voice = jaVoice;
+    u.rate = 1.05;
+    speechSynthesis.speak(u);
+  }
+  let speakTimer = null;
+  function scheduleAutoSpeak() {
+    clearTimeout(speakTimer);
+    if (canSpeak) speechSynthesis.cancel();
+    if (settings.autoSpeak && (bentoCount() || riceCount())) speakTimer = setTimeout(speak, 1300);
+  }
+
+  // ---------- テンキー ----------
+  function press(key) {
+    if (key === 'speak') { buzz(12); clearTimeout(speakTimer); speak(); return; }
+    if (key === 'add') { openAdd(); return; }
+    if (key === 'clear') {
+      input.bento = ''; input.rice = ''; input.active = 'bento';
+    } else if (key === 'back') {
+      const f = activeField();
+      input[f] = input[f].slice(0, -1);
+    } else if (/^\d$/.test(key)) {
+      const f = activeField();
+      const v = input[f];
+      if (v.length >= MAX_DIGITS) { buzz([30, 40, 30]); return; }
+      if (!(v === '' && key === '0')) input[f] = v + key; // 先頭の0は入れない
+    } else {
+      return;
+    }
+    buzz(12);
+    renderCalc();
+    scheduleAutoSpeak();
+  }
+  $$('.key').forEach(k => k.addEventListener('click', () => press(k.dataset.key)));
+
+  el.fBento.addEventListener('click', () => { input.active = 'bento'; renderCalc(); });
+  el.fRice.addEventListener('click', () => { input.active = 'rice'; renderCalc(); });
+  el.mode.addEventListener('click', () => {
+    settings.riceSeparate = !settings.riceSeparate;
+    if (settings.riceSeparate) { input.rice = input.bento; input.active = 'rice'; }
+    else { input.rice = ''; input.active = 'bento'; }
+    saveSettings(); buzz(12); renderCalc(); scheduleAutoSpeak();
+  });
+
+  // PC のキーボードでも入力できる
+  function flashKey(key) {
+    const k = $(`.key[data-key="${key}"]`);
+    if (!k) return;
+    k.classList.add('flash');
+    setTimeout(() => k.classList.remove('flash'), 110);
+  }
+  document.addEventListener('keydown', e => {
+    if (document.querySelector('dialog[open]') || currentView !== 'calc' || e.ctrlKey || e.metaKey || e.altKey) return;
+    let key = null;
+    if (/^\d$/.test(e.key)) key = e.key;
+    else if (e.key === 'Backspace') key = 'back';
+    else if (e.key === 'Escape' || e.key === 'Delete') key = 'clear';
+    else if (e.key === 'Enter') key = 'add';
+    else if (e.key === ' ') key = 'speak';
+    else if (e.key === 'Tab' && settings.riceSeparate) {
+      e.preventDefault();
+      input.active = input.active === 'bento' ? 'rice' : 'bento';
+      renderCalc();
+      return;
+    }
+    if (!key) return;
+    e.preventDefault();
+    flashKey(key);
+    press(key);
+  });
+
+  // ---------- 日付 ----------
+  const pad = n => String(n).padStart(2, '0');
+  const todayKey = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
+  const fmtDate = key => {
+    if (!key) return '';
+    const [y, m, d] = key.split('-').map(Number);
+    return `${m}/${d}（${'日月火水木金土'[new Date(y, m - 1, d).getDay()]}）`;
+  };
+
+  // ---------- 配送リストへ記録 ----------
+  function openAdd() {
+    const b = bentoCount(), r = riceCount();
+    if (!b && !r) { buzz([30, 40, 30]); return; }
+    buzz(12);
+    $('#addSummary').innerHTML = `お弁当 <b>${b}</b>個 ／ ご飯 <b>${r}</b>個`;
+    $('#nameInput').value = '';
+    $('#nameChips').innerHTML = names.length
+      ? names.map(n => `<button type="button" class="chip" data-name="${esc(n)}">${esc(n)}</button>`).join('')
+      : '<p class="note">一度入れた園の名前は、次からここに出て1タップで選べます。</p>';
+    el.dlgAdd.showModal();
+    $('#addForm').scrollTop = 0;
+  }
+  function addEntry(name) {
+    if (!list.items.length) list.date = todayKey();
+    const no = list.items.length + 1;
+    const label = name || `${no}件目`;
+    list.items.push({
+      id: Date.now().toString(36) + Math.random().toString(36).slice(2, 7),
+      name: label, bento: bentoCount(), rice: riceCount(),
+      capB: settings.capBento, capR: settings.capRice, done: false
+    });
+    saveList();
+    if (name) { names = [name, ...names.filter(x => x !== name)].slice(0, 40); store(KEY_NAMES, names); }
+    input.bento = ''; input.rice = ''; input.active = 'bento';
+    renderCalc(); updateBadge();
+    toast(`「${label}」を記録しました`, 'リストを見る', () => showView('list'));
+  }
+  $('#nameChips').addEventListener('click', e => {
+    const chip = e.target.closest('[data-name]');
+    if (!chip) return;
+    el.dlgAdd.close();
+    addEntry(chip.dataset.name);
+  });
+  $('#addForm').addEventListener('submit', e => {
+    e.preventDefault();
+    const name = $('#nameInput').value.trim();
+    el.dlgAdd.close();
+    addEntry(name);
+  });
+  $('#addCancel').addEventListener('click', () => el.dlgAdd.close());
+
+  // ---------- 配送リスト画面 ----------
+  function totals() {
+    const t = { bento: 0, rice: 0, trB: 0, trR: 0, restB: 0, restR: 0, done: 0 };
+    list.items.forEach(it => {
+      const b = split(it.bento, it.capB), r = split(it.rice, it.capR);
+      t.bento += it.bento; t.rice += it.rice; t.trB += b.trays; t.trR += r.trays; t.restB += b.rest; t.restR += r.rest;
+      if (it.done) t.done++;
+    });
+    return t;
+  }
+  function updateBadge() {
+    const left = list.items.filter(it => !it.done).length;
+    el.badge.hidden = !left;
+    el.badge.textContent = left;
+  }
+  function renderList() {
+    const items = list.items;
+    const stale = items.length > 0 && list.date && list.date !== todayKey();
+    $('#staleNote').hidden = !stale;
+    if (stale) $('#staleDate').textContent = fmtDate(list.date);
+    $('#listDate').textContent = fmtDate(list.date || todayKey());
+    $('#listActions').hidden = !items.length;
+    const box = $('#entries');
+    if (!items.length) {
+      box.innerHTML = '<li class="empty-list">まだ記録がありません。<br>計算画面で数を入れて「＋記録」を押すと<br>園ごとにここへたまります。</li>';
+    } else {
+      box.innerHTML = items.map(it => {
+        const b = split(it.bento, it.capB), r = split(it.rice, it.capR);
+        return `<li class="entry${it.done ? ' done' : ''}" data-id="${esc(it.id)}">
+          <button type="button" class="check" data-act="toggle" aria-pressed="${it.done}" aria-label="${esc(it.name)}を積み込み済みにする">✓</button>
+          <div class="entry-body">
+            <div class="entry-name">${esc(it.name)}<span class="entry-count">${it.bento}食</span></div>
+            <div class="entry-line bento"><b>お弁当</b>${shortText(b)}</div>
+            <div class="entry-line rice"><b>ご飯</b>${shortText(r)}${it.rice !== it.bento ? ` <small>（${it.rice}個）</small>` : ''}</div>
+          </div>
+          <button type="button" class="del" data-act="del" aria-label="${esc(it.name)}の記録を消す">×</button>
+        </li>`;
+      }).join('');
+    }
+    const t = totals();
+    $('#sumDone').textContent = `${t.done} / ${items.length}`;
+    $('#sumBento').innerHTML = `${t.bento}個 <small>（満トレイ ${t.trB} ＋ 端数 計${t.restB}個）</small>`;
+    $('#sumRice').innerHTML = `${t.rice}個 <small>（満トレイ ${t.trR} ＋ 端数 計${t.restR}個）</small>`;
+  }
+  $('#entries').addEventListener('click', e => {
+    const btn = e.target.closest('[data-act]');
+    if (!btn) return;
+    const id = btn.closest('.entry').dataset.id;
+    const idx = list.items.findIndex(it => it.id === id);
+    if (idx < 0) return;
+    if (btn.dataset.act === 'toggle') {
+      list.items[idx].done = !list.items[idx].done;
+      buzz(list.items[idx].done ? 25 : 12);
+      saveList(); renderList(); updateBadge();
+    } else {
+      const [gone] = list.items.splice(idx, 1);
+      saveList(); renderList(); updateBadge();
+      toast(`「${gone.name}」を消しました`, '元に戻す', () => {
+        list.items.splice(Math.min(idx, list.items.length), 0, gone);
+        saveList(); renderList(); updateBadge();
+      });
+    }
+  });
+  function clearList(ask) {
+    if (ask && !confirm(`リストの ${list.items.length} 件をすべて消します。よろしいですか？`)) return;
+    list = { date: null, items: [] };
+    saveList(); renderList(); updateBadge();
+  }
+  $('#btnClear').addEventListener('click', () => clearList(true));
+  $('#btnNewDay').addEventListener('click', () => clearList(true));
+
+  function listText() {
+    const t = totals();
+    const lines = [`配送リスト ${fmtDate(list.date || todayKey())}`];
+    list.items.forEach((it, i) => {
+      lines.push(`${i + 1}. ${it.name}${it.done ? '（積込済）' : ''}`);
+      lines.push(`　お弁当 ${it.bento}個 → ${shortText(split(it.bento, it.capB))}`);
+      lines.push(`　ご飯 ${it.rice}個 → ${shortText(split(it.rice, it.capR))}`);
+    });
+    lines.push(`合計：お弁当 ${t.bento}個 ／ ご飯 ${t.rice}個`);
+    return lines.join('\n');
+  }
+  async function copyText(text) {
+    try { if (navigator.clipboard && window.isSecureContext) { await navigator.clipboard.writeText(text); return true; } } catch (_) {}
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text; ta.setAttribute('readonly', ''); ta.style.position = 'fixed'; ta.style.opacity = '0';
+      document.body.appendChild(ta); ta.select();
+      const ok = document.execCommand('copy');
+      ta.remove();
+      return ok;
+    } catch (_) { return false; }
+  }
+  $('#btnShare').addEventListener('click', async () => {
+    const text = listText();
+    if (navigator.share) {
+      try { await navigator.share({ title: '配送リスト', text }); return; }
+      catch (e) { if (e && e.name === 'AbortError') return; }
+    }
+    toast(await copyText(text) ? 'リストをコピーしました（LINEなどに貼り付けできます）' : 'この端末ではコピーできませんでした');
+  });
+
+  // ---------- 画面切り替え ----------
+  let currentView = 'calc';
+  function showView(v) {
+    currentView = v;
+    $('#viewCalc').hidden = v !== 'calc';
+    $('#viewList').hidden = v !== 'list';
+    $$('.tab[data-view]').forEach(t => t.classList.toggle('active', t.dataset.view === v));
+    if (v === 'list') renderList();
+  }
+  $$('.tab[data-view]').forEach(t => t.addEventListener('click', () => { buzz(8); showView(t.dataset.view); }));
+
+  // ---------- 設定 ----------
+  const sCap = { capBento: $('#sCapBento'), capRice: $('#sCapRice') };
+  const sSwitch = { showAlt: $('#sShowAlt'), autoSpeak: $('#sAutoSpeak'), keepAwake: $('#sKeepAwake'), vibrate: $('#sVibrate') };
+  $('#rowAutoSpeak').hidden = !canSpeak;
+  $('#keySpeak').hidden = !canSpeak;
+  $('#rowKeepAwake').hidden = !('wakeLock' in navigator);
+  $('#rowVibrate').hidden = !navigator.vibrate;
+  if (!canSpeak) el.keyAdd.style.gridArea = '3 / 4 / 5 / 5'; // 読み上げが使えない端末では「記録」を縦長に
+  $('#ver').textContent = VERSION;
+
+  function setCap(key, value) {
+    const n = Math.round(Number(value));
+    if (Number.isFinite(n) && n >= 1 && n <= 999) { settings[key] = n; saveSettings(); }
+    sCap[key].value = settings[key];
+    renderCalc();
+  }
+  Object.entries(sCap).forEach(([key, inp]) => inp.addEventListener('change', () => setCap(key, inp.value)));
+  $$('[data-step]').forEach(b => b.addEventListener('click', () => setCap(b.dataset.step, settings[b.dataset.step] + Number(b.dataset.d))));
+  Object.entries(sSwitch).forEach(([key, inp]) => inp.addEventListener('change', () => {
+    settings[key] = inp.checked; saveSettings();
+    if (key === 'keepAwake') { if (inp.checked) keepAwake(); else releaseAwake(); }
+    if (key === 'autoSpeak' && !inp.checked) clearTimeout(speakTimer);
+    renderCalc();
+  }));
+  $('#btnForget').addEventListener('click', () => {
+    if (!names.length) { toast('覚えている名前はありません'); return; }
+    if (!confirm(`覚えている園の名前 ${names.length} 件を消します。よろしいですか？`)) return;
+    names = []; store(KEY_NAMES, names); toast('園の名前を消しました');
+  });
+
+  // アプリとしてインストール（ホーム画面に追加）
+  let installPrompt = null;
+  window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installPrompt = e; renderInstall(); });
+  window.addEventListener('appinstalled', () => { installPrompt = null; renderInstall(); });
+  function renderInstall() {
+    const box = $('#installBox');
+    const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+    const isIOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    if (standalone) box.innerHTML = '<p>✓ アプリとして入っています。ネットがなくても使えます。</p>';
+    else if (installPrompt) box.innerHTML = '<p style="margin-bottom:8px">ホーム画面にアイコンを置いて、アプリとして使えます。</p><button type="button" class="btn primary wide" id="btnInstall">アプリとして追加する</button>';
+    else if (location.protocol === 'file:') box.innerHTML = '<p>いまはファイルとして開いています。計算はこのまま使えます。ホーム画面に入れたいときは、配布用のアドレス（URL）から開いてください。</p>';
+    else if (isIOS) box.innerHTML = '<p>Safari の<b>共有ボタン</b>（□に↑）→「<b>ホーム画面に追加</b>」で、アプリとして使えます。</p>';
+    else box.innerHTML = '<p>ブラウザのメニュー（︙）→「<b>ホーム画面に追加</b>」または「<b>アプリをインストール</b>」で、アプリとして使えます。</p>';
+    const btn = $('#btnInstall');
+    if (btn) btn.addEventListener('click', async () => {
+      if (!installPrompt) return;
+      installPrompt.prompt();
+      try { await installPrompt.userChoice; } catch (_) {}
+      installPrompt = null; renderInstall();
+    });
+  }
+  $('#tabSettings').addEventListener('click', () => {
+    buzz(8);
+    Object.entries(sCap).forEach(([k, inp]) => { inp.value = settings[k]; });
+    Object.entries(sSwitch).forEach(([k, inp]) => { inp.checked = !!settings[k]; });
+    $('#btnForget').textContent = `覚えた園の名前を消す（${names.length}件）`;
+    renderInstall();
+    el.dlgSettings.showModal();
+  });
+
+  // ダイアログの外側をタップしたら閉じる
+  [el.dlgAdd, el.dlgSettings].forEach(d => d.addEventListener('click', e => { if (e.target === d) d.close(); }));
+
+  // ---------- お知らせ ----------
+  let toastTimer = null;
+  function toast(msg, actionLabel, action) {
+    const t = $('#toast'), btn = $('#toastBtn');
+    $('#toastMsg').textContent = msg;
+    btn.hidden = !actionLabel;
+    btn.textContent = actionLabel || '';
+    btn.onclick = () => { t.hidden = true; if (action) action(); };
+    t.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { t.hidden = true; }, 4000);
+  }
+
+  // ---------- オフライン対応 ----------
+  if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
+    window.addEventListener('load', () => { navigator.serviceWorker.register('sw.js').catch(() => {}); });
+  }
+
+  renderCalc();
+  updateBadge();
+})();
+</script>
+</body>
+</html>
